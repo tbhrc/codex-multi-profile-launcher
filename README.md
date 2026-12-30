@@ -99,7 +99,7 @@ This repository was created through a real Codex-assisted implementation session
 - macOS
 - The ChatGPT/Codex desktop app installed at `/Applications/ChatGPT.app`
 - Codex CLI available on your `PATH`
-- Bash, Python 3, `sips`, `iconutil`, and `qlmanage` (standard on macOS)
+- Bash, Python 3, `sips`, `iconutil`, `qlmanage`, and a Swift compiler from Xcode or Command Line Tools
 
 Check:
 
@@ -208,7 +208,22 @@ nohup /Applications/ChatGPT.app/Contents/MacOS/ChatGPT \
 
 For C2, launch the normal installed ChatGPT/Codex app. Its Codex home is `~/.codex` and its app data is `~/Library/Application Support/Codex`. No second C2 launcher or home is created.
 
-The running C1 window still belongs to OpenAI's signed `com.openai.codex` app. Two stock ChatGPT icons can appear while C1 and C2 are running, but pinning both does **not** create two durable profile-specific shortcuts: both Dock entries can point to `/Applications/ChatGPT.app`. Pin the distinct blue C1 wrapper, whose Dock entry targets `~/Applications/Codex C1 Business.app`. On David's Mac, that route was verified by quitting and reopening C1 twice while C2 remained separate. An additional stock running-app icon may still appear while C1 runs; do not re-sign OpenAI's app or copy profile data to simulate a second signed app identity.
+### The blue C1 Dock icon
+
+Pin `~/Applications/Codex C1 Business.app` once. Keep the original ChatGPT pin for C2. The blue app stays running with C1 and exits when its verified C1 process exits. Clicking it again activates that process and asks macOS to reopen its window. The Dock menu offers **Show C1 Business** and **Quit C1 Business**. Quit requests normal termination, so a canceled quit leaves the controller running. No login item or restart loop is installed.
+
+The controller checks the C1 singleton PID, executable and exact data directory before acting. It never sends global keystrokes. Reopening uses a process-targeted Apple event. If macOS denies that event, the controller can still activate an existing window. The blue running indicator represents the attached controller. A C1 session started separately attaches on the next blue click.
+
+The signed application still owns its own Dock tile. macOS may show an additional running ChatGPT icon. Leave it unpinned. Pinning it can reopen C2 after quitting C1. This limitation is tracked in [#10](https://github.com/tbhrc/codex-multi-profile-launcher/issues/10).
+
+Reinstall with `bash scripts/install-macos-launchers.sh`. The installer preserves the existing bundle ID, stages a new app and signs only the launcher locally. For cross-machine packaging set `C1_LAUNCH_SCRIPT` to the absolute destination path of the launch script. `C1_DOCK_BINARY` can supply an already built native controller. Verify the package digest and signature before installing. Keep the checkout at the configured path.
+
+Run the identity checks on a build Mac with
+
+```sh
+xcrun swiftc -parse-as-library -D TESTING macos/C1Dock.swift tests/C1IdentityTests.swift -o runtime/tmp/C1IdentityTests
+runtime/tmp/C1IdentityTests
+```
 
 `runtime/active_worker.json` is generated local execution state. It is ignored by Git so launching C1 or C2 does not make the source checkout dirty; it is not a backup of either profile.
 

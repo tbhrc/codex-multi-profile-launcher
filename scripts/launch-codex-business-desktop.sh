@@ -2,7 +2,7 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-APP="/Applications/ChatGPT.app"
+APP="${CHATGPT_APP:-/Applications/ChatGPT.app}"
 BIN="$APP/Contents/MacOS/ChatGPT"
 CODEX_HOME_DIR="$HOME/.codex-business"
 USER_DATA_DIR="$HOME/Library/Application Support/Codex-C1-Business"
@@ -21,13 +21,16 @@ c1_pid_is_live() {
   local command=""
   kill -0 "$lock_pid" 2>/dev/null || return 1
   command="$(ps -p "$lock_pid" -o command= 2>/dev/null || true)"
-  [[ "$command" == *"$BIN --user-data-dir=$USER_DATA_DIR"* ]]
+  local expected="$BIN --user-data-dir=$USER_DATA_DIR"
+  [[ "$command" == "$expected" || "$command" == "$expected --"* ]]
 }
 
 reopen_existing_c1() {
   local lock_pid=""
   lock_pid="$(c1_lock_pid)" || return 1
   c1_pid_is_live "$lock_pid" || return 1
+
+  [[ "${C1_DOCK_START_ONLY:-}" == 1 ]] && return 0
 
   # The detached runtime does not receive the wrapper's Dock reopen event.
   if ! /usr/bin/osascript - "$lock_pid" <<'APPLESCRIPT'
@@ -56,7 +59,11 @@ cleanup_dead_c1_singleton() {
   local singleton_name=""
   [[ -L "$USER_DATA_DIR/SingletonLock" ]] || return 0
   lock_pid="$(c1_lock_pid)" || return 0
-  c1_pid_is_live "$lock_pid" && return 0
+  # A different live process may now own the PID. Never remove its lock.
+  if /bin/ps -p "$lock_pid" -o pid= >/dev/null 2>&1; then
+    echo "Cannot verify the live C1 owner." >&2
+    return 1
+  fi
 
   socket_target="$(readlink "$USER_DATA_DIR/SingletonSocket" 2>/dev/null || true)"
   for singleton_name in SingletonCookie SingletonLock SingletonSocket; do
@@ -92,9 +99,14 @@ fi
 export CODEX_HOME="$CODEX_HOME_DIR"
 export CODEX_BRIDGE_WORKER_ID="C1"
 export CODEX_BRIDGE_WORKER_NAME="Codex Business"
+# Finder has a minimal PATH. Prefer the configured Python over the macOS shim.
+# Activation metadata is advisory and must not prevent C1 from opening.
+unset C1_DOCK_START_ONLY
+python=python3
+if [[ -x /opt/homebrew/bin/python3 ]]; then python=/opt/homebrew/bin/python3; fi
+"$python" "$ROOT/tools/aosctl.py" activate-worker C1 --codex-home "$CODEX_HOME_DIR" >/dev/null ||
+  echo "C1 worker metadata could not be refreshed." >&2
 export __CFBundleIdentifier="com.folderdesk.codex.c1-business.runtime"
-
-python3 "$ROOT/tools/aosctl.py" activate-worker C1 --codex-home "$CODEX_HOME_DIR" >/dev/null
 
 # Do not replace the launcher process with the shared signed ChatGPT
 # executable: that path previously caused C1/C2 macOS scene collisions.
